@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, LogIn, Mail, Lock } from "lucide-react";
 import { AuthCardShell } from "@/components/auth/AuthCardShell";
 import { apiFetch } from "@/lib/api";
+import { formatGoogleOAuthError } from "@/lib/auth";
 import { createClient } from "@/utils/supabase/client";
 
 function sanitizeRedirect(target: string | null): string {
@@ -45,7 +46,7 @@ function LoginForm() {
       });
 
       if (oauthError) {
-        setError(oauthError.message);
+        setError(formatGoogleOAuthError(oauthError.message));
         setLoading(false);
       }
     } catch {
