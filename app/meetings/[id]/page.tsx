@@ -99,6 +99,8 @@ function MeetingRoomContent() {
   const [sideTab, setSideTab] = useState<"chat" | "participants">("chat");
   const [chatInput, setChatInput] = useState("");
   const [sendingMessage, setSendingMessage] = useState(false);
+  const [chatError, setChatError] = useState("");
+  const chatRefreshInProgress = useRef(false);
 
   // LiveKit SFU & Local media state
   const [sfuState, setSfuState] = useState<
@@ -175,19 +177,34 @@ function MeetingRoomContent() {
     setRemoteTiles(nextTiles);
   }, []);
 
+  const loadChatMessages = useCallback(async (chatMeetingId: string) => {
+    if (!accessToken || chatRefreshInProgress.current) return;
+
+    chatRefreshInProgress.current = true;
+    try {
+      const chatHistory = await listChatMessagesRequest(
+        chatMeetingId,
+        accessToken,
+      );
+      setMessages(chatHistory);
+      setChatError("");
+    } catch (err) {
+      setChatError(
+        err instanceof Error ? err.message : "Could not refresh chat messages.",
+      );
+    } finally {
+      chatRefreshInProgress.current = false;
+    }
+  }, [accessToken]);
+
   const loadRoomData = useCallback(async () => {
     if (!meetingId || !profile) return;
     try {
       const details = await getMeetingDetailsRequest(meetingId, accessToken);
       setMeeting(details);
       setRoomError("");
-
       if (accessToken) {
-        const chatHistory = await listChatMessagesRequest(
-          details.id,
-          accessToken,
-        ).catch(() => []);
-        setMessages(chatHistory);
+        await loadChatMessages(details.id);
       }
     } catch (err) {
       setRoomError(
@@ -196,7 +213,7 @@ function MeetingRoomContent() {
     } finally {
       setLoadingRoom(false);
     }
-  }, [accessToken, meetingId, profile]);
+  }, [accessToken, loadChatMessages, meetingId, profile]);
 
   useEffect(() => {
     if (!authLoading && profile) {
@@ -206,15 +223,16 @@ function MeetingRoomContent() {
 
   // Connect to LiveKit SFU room when configured on backend
   useEffect(() => {
-    if (!meeting?.id || !accessToken || roomRef.current) return;
+    const meetingRoomId = meeting?.id;
+    if (!meetingRoomId || !accessToken || roomRef.current) return;
 
     let cancelled = false;
 
-    async function connectLiveKit() {
+    async function connectLiveKit(roomId: string, token: string) {
       try {
         const tokenResp = await getLiveKitTokenRequest(
-          meeting!.id,
-          accessToken,
+          roomId,
+          token,
         );
 
         if (cancelled) return;
@@ -222,7 +240,7 @@ function MeetingRoomContent() {
         if (!tokenResp.configured || !tokenResp.url || !tokenResp.token) {
           setSfuState("not_configured");
           setSfuNote(
-            "LiveKit server credentials (LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET) are not configured in .env yet. Local media preview and real-time chat remain active.",
+            "LiveKit is not configured. Your camera and screen are only previewed on this device; other participants cannot see or hear them. Configure LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET in the backend environment, then restart the backend. For HTTPS tunnels or participants on different networks, use a reachable LiveKit Cloud wss:// URL.",
           );
           return;
         }
@@ -290,12 +308,12 @@ function MeetingRoomContent() {
       }
     }
 
-    void connectLiveKit();
+    void connectLiveKit(meetingRoomId, accessToken);
 
     return () => {
       cancelled = true;
     };
-  }, [accessToken, meeting, syncRemoteParticipants]);
+  }, [accessToken, meeting?.id, syncRemoteParticipants]);
 
   // Real-time chat & meeting state updates via Supabase Realtime
   useEffect(() => {
@@ -313,7 +331,7 @@ function MeetingRoomContent() {
           filter: `meeting_id=eq.${meeting.id}`,
         },
         () => {
-          void loadRoomData();
+          void loadChatMessages(meeting.id);
         },
       )
       .on(
@@ -345,6 +363,30 @@ function MeetingRoomContent() {
     return () => {
       void supabase.removeChannel(channel);
     };
+  }, [loadChatMessages, loadRoomData, meeting?.id]);
+
+  useEffect(() => {
+    if (!meeting?.id || !accessToken) return;
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void loadChatMessages(meeting.id);
+      }
+    }, 3000);
+
+    return () => window.clearInterval(intervalId);
+  }, [accessToken, loadChatMessages, meeting?.id]);
+
+  useEffect(() => {
+    if (!meeting?.id) return;
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void loadRoomData();
+      }
+    }, 5000);
+
+    return () => window.clearInterval(intervalId);
   }, [loadRoomData, meeting?.id]);
 
   async function toggleMedia(kind: "audio" | "video") {
@@ -528,8 +570,9 @@ function MeetingRoomContent() {
         prev.some((m) => m.id === sent.id) ? prev : [...prev, sent],
       );
       setChatInput("");
+      setChatError("");
     } catch (err) {
-      setMediaError(
+      setChatError(
         err instanceof Error ? err.message : "Failed to send message.",
       );
     } finally {
@@ -859,6 +902,12 @@ function MeetingRoomContent() {
             )}
           </div>
 
+          {chatError && messages.length > 0 && (
+            <p role="status" className="text-[11px] text-amber-200">
+              Chat refresh failed: {chatError}
+            </p>
+          )}
+
           {/* Bottom Media Control Dock */}
           <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-white/10 bg-[#003B2B] px-4 py-3">
             <button
@@ -953,7 +1002,7 @@ function MeetingRoomContent() {
               <div className="max-h-[420px] flex-1 space-y-2.5 overflow-y-auto pr-1">
                 {messages.length === 0 ? (
                   <p className="py-8 text-center text-xs text-[#FFF8E9]/55">
-                    No messages yet. Say hello to start the conversation.
+                    {chatError || "No messages yet. Say hello to start the conversation."}
                   </p>
                 ) : (
                   messages.map((msg) => (
