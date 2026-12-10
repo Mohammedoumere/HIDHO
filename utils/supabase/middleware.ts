@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PROTECTED_PREFIXES = ["/dashboard", "/profile", "/settings", "/create"];
+const PROTECTED_PREFIXES = ["/dashboard", "/profile", "/settings", "/create", "/meetings"];
 const GUEST_ONLY_PATHS = ["/login", "/signup"];
 
 /**

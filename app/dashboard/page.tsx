@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   PlusCircle,
@@ -11,15 +11,102 @@ import {
   Settings,
   Shield,
   Loader2,
+  ArrowRight,
+  Copy,
+  Check,
 } from "lucide-react";
 import { AppHeader } from "@/components/dashboard/AppHeader";
 import { QuickJoinBar } from "@/components/landing/QuickJoinBar";
 import { useAuthProfile } from "@/lib/hooks/useAuthProfile";
+import {
+  listMyMeetingsRequest,
+  type MeetingBuckets,
+  type MeetingItem,
+} from "@/lib/meetings";
+
+function MeetingListCard({
+  item,
+  copiedId,
+  onCopy,
+}: {
+  item: MeetingItem;
+  copiedId: string | null;
+  onCopy: (item: MeetingItem) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#003B2B]/12 bg-[#FFF8E9]/65 p-4">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <p className="truncate text-sm font-bold text-[#003B2B]">
+            {item.title}
+          </p>
+          <span className="rounded-full bg-[#08BFA8]/15 px-2 py-0.5 text-[10px] font-bold uppercase text-[#003B2B]">
+            {item.status}
+          </span>
+        </div>
+        <p className="mt-1 font-mono text-xs text-[#003B2B]/65">
+          {item.meetingCode}
+          {item.scheduledAt
+            ? ` • ${new Date(item.scheduledAt).toLocaleString()}`
+            : ""}
+        </p>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onCopy(item)}
+          className="inline-flex items-center gap-1 rounded-xl border border-[#003B2B]/20 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#003B2B] hover:bg-[#FFF8E9]"
+        >
+          {copiedId === item.id ? (
+            <Check className="h-3.5 w-3.5 text-[#08BFA8]" />
+          ) : (
+            <Copy className="h-3.5 w-3.5" />
+          )}
+          {copiedId === item.id ? "Copied" : "Invite"}
+        </button>
+
+        {item.status !== "ended" && item.status !== "cancelled" && (
+          <Link
+            href={`/meetings/${item.id}`}
+            className="inline-flex items-center gap-1 rounded-xl bg-[#003B2B] px-3 py-1.5 text-xs font-semibold text-[#FFF8E9] hover:bg-[#00271C]"
+          >
+            Enter
+            <ArrowRight className="h-3.5 w-3.5 text-[#FFBF32]" />
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function DashboardPage() {
-  const { profile, loading, signOut } = useAuthProfile({
+  const { profile, accessToken, loading, signOut } = useAuthProfile({
     redirectIfUnauthenticated: true,
   });
+
+  const [buckets, setBuckets] = useState<MeetingBuckets>({
+    live: [],
+    upcoming: [],
+    recent: [],
+  });
+  const [loadingMeetings, setLoadingMeetings] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!profile) return;
+    setLoadingMeetings(true);
+    listMyMeetingsRequest(accessToken, profile.id)
+      .then(setBuckets)
+      .catch(() => null)
+      .finally(() => setLoadingMeetings(false));
+  }, [accessToken, profile]);
+
+  async function handleCopyInvite(item: MeetingItem) {
+    await navigator.clipboard.writeText(item.inviteLink);
+    setCopiedId(item.id);
+    setTimeout(() => setCopiedId(null), 2000);
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FFF8E9] text-[#003B2B]">
@@ -114,22 +201,46 @@ export default function DashboardPage() {
               </div>
             </section>
 
-            {/* Upcoming & Recent Meetings (Stage 5 Wiring) */}
+            {/* Live & Upcoming + Recent History */}
             <section className="grid grid-cols-1 gap-6 md:grid-cols-2">
               <div className="rounded-2xl border border-[#003B2B]/12 bg-white/85 p-6">
                 <div className="flex items-center justify-between">
                   <h2 className="inline-flex items-center gap-2 text-base font-bold text-[#003B2B]">
                     <CalendarClock className="h-4 w-4 text-[#08BFA8]" />
-                    Upcoming Meetings
+                    Live &amp; Upcoming Meetings
                   </h2>
                   <span className="rounded-full bg-[#08BFA8]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#003B2B]">
-                    Stage 5
+                    {buckets.live.length + buckets.upcoming.length}
                   </span>
                 </div>
-                <p className="mt-4 text-sm text-[#003B2B]/70">
-                  No scheduled meetings yet. Meeting creation and scheduling
-                  will connect directly to your database in Stage 5.
-                </p>
+
+                <div className="mt-4 space-y-3">
+                  {loadingMeetings ? (
+                    <p className="text-xs text-[#003B2B]/60">
+                      Loading meetings...
+                    </p>
+                  ) : buckets.live.length + buckets.upcoming.length === 0 ? (
+                    <p className="text-sm text-[#003B2B]/70">
+                      No active or scheduled meetings yet. Click{" "}
+                      <Link
+                        href="/create"
+                        className="font-bold underline decoration-[#08BFA8]"
+                      >
+                        Create Meeting
+                      </Link>{" "}
+                      to start one.
+                    </p>
+                  ) : (
+                    [...buckets.live, ...buckets.upcoming].map((item) => (
+                      <MeetingListCard
+                        key={item.id}
+                        item={item}
+                        copiedId={copiedId}
+                        onCopy={(m) => void handleCopyInvite(m)}
+                      />
+                    ))
+                  )}
+                </div>
               </div>
 
               <div className="rounded-2xl border border-[#003B2B]/12 bg-white/85 p-6">
@@ -139,13 +250,31 @@ export default function DashboardPage() {
                     Recent Meeting History
                   </h2>
                   <span className="rounded-full bg-[#FFBF32]/25 px-2.5 py-0.5 text-[11px] font-bold text-[#003B2B]">
-                    Stage 5
+                    {buckets.recent.length}
                   </span>
                 </div>
-                <p className="mt-4 text-sm text-[#003B2B]/70">
-                  Your past meetings and participant summaries will appear here
-                  after your first completed session.
-                </p>
+
+                <div className="mt-4 space-y-3">
+                  {loadingMeetings ? (
+                    <p className="text-xs text-[#003B2B]/60">
+                      Loading meeting history...
+                    </p>
+                  ) : buckets.recent.length === 0 ? (
+                    <p className="text-sm text-[#003B2B]/70">
+                      Your completed meetings will appear here once a session
+                      ends.
+                    </p>
+                  ) : (
+                    buckets.recent.map((item) => (
+                      <MeetingListCard
+                        key={item.id}
+                        item={item}
+                        copiedId={copiedId}
+                        onCopy={(m) => void handleCopyInvite(m)}
+                      />
+                    ))
+                  )}
+                </div>
               </div>
             </section>
           </div>

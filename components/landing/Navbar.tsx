@@ -1,9 +1,17 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Menu, X, Video, LogIn, ArrowRight } from "lucide-react";
+import {
+  Menu,
+  X,
+  Video,
+  LogIn,
+  ArrowRight,
+  LayoutDashboard,
+} from "lucide-react";
 import { HidhoLogo } from "../brand/HidhoLogo";
+import { createClient } from "@/utils/supabase/client";
 
 const NAV_LINKS = [
   { href: "#features", label: "Features" },
@@ -14,6 +22,17 @@ const NAV_LINKS = [
 
 export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isSignedIn, setIsSignedIn] = useState(false);
+
+  useEffect(() => {
+    const supabase = createClient();
+    supabase.auth
+      .getUser()
+      .then(({ data }) => {
+        setIsSignedIn(Boolean(data.user));
+      })
+      .catch(() => setIsSignedIn(false));
+  }, []);
 
   return (
     <header className="sticky top-0 z-50 border-b border-[#003B2B]/10 bg-[#FFF8E9]/90 backdrop-blur-md">
@@ -49,20 +68,33 @@ export function Navbar() {
             <Video className="h-4 w-4 text-[#08BFA8]" />
             Join Meeting
           </Link>
-          <Link
-            href="/login"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#003B2B]/20 bg-white/70 px-4 py-2 text-sm font-semibold text-[#003B2B] transition-all hover:border-[#003B2B]/40 hover:bg-white"
-          >
-            <LogIn className="h-4 w-4" />
-            Sign In
-          </Link>
-          <Link
-            href="/signup"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#003B2B] px-4 py-2 text-sm font-semibold text-[#FFF8E9] shadow-sm transition-all hover:bg-[#00271C]"
-          >
-            Get Started
-            <ArrowRight className="h-4 w-4 text-[#FFBF32]" />
-          </Link>
+
+          {isSignedIn ? (
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#003B2B] px-4 py-2 text-sm font-semibold text-[#FFF8E9] shadow-sm transition-all hover:bg-[#00271C]"
+            >
+              <LayoutDashboard className="h-4 w-4 text-[#FFBF32]" />
+              Dashboard
+            </Link>
+          ) : (
+            <>
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#003B2B]/20 bg-white/70 px-4 py-2 text-sm font-semibold text-[#003B2B] transition-all hover:border-[#003B2B]/40 hover:bg-white"
+              >
+                <LogIn className="h-4 w-4" />
+                Sign In
+              </Link>
+              <Link
+                href="/signup"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#003B2B] px-4 py-2 text-sm font-semibold text-[#FFF8E9] shadow-sm transition-all hover:bg-[#00271C]"
+              >
+                Get Started
+                <ArrowRight className="h-4 w-4 text-[#FFBF32]" />
+              </Link>
+            </>
+          )}
         </div>
 
         <button
@@ -99,22 +131,33 @@ export function Navbar() {
               <Video className="h-4 w-4 text-[#08BFA8]" />
               Join Meeting
             </Link>
-            <div className="grid grid-cols-2 gap-2.5">
+            {isSignedIn ? (
               <Link
-                href="/login"
+                href="/dashboard"
                 onClick={() => setMobileOpen(false)}
-                className="flex items-center justify-center rounded-xl border border-[#003B2B]/20 bg-white/80 px-4 py-2.5 text-sm font-semibold text-[#003B2B]"
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#003B2B] px-4 py-2.5 text-sm font-semibold text-[#FFF8E9]"
               >
-                Sign In
+                <LayoutDashboard className="h-4 w-4 text-[#FFBF32]" />
+                Dashboard
               </Link>
-              <Link
-                href="/signup"
-                onClick={() => setMobileOpen(false)}
-                className="flex items-center justify-center rounded-xl bg-[#003B2B] px-4 py-2.5 text-sm font-semibold text-[#FFF8E9]"
-              >
-                Get Started
-              </Link>
-            </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                <Link
+                  href="/login"
+                  onClick={() => setMobileOpen(false)}
+                  className="flex items-center justify-center rounded-xl border border-[#003B2B]/20 bg-white/80 px-4 py-2.5 text-sm font-semibold text-[#003B2B]"
+                >
+                  Sign In
+                </Link>
+                <Link
+                  href="/signup"
+                  onClick={() => setMobileOpen(false)}
+                  className="flex items-center justify-center rounded-xl bg-[#003B2B] px-4 py-2.5 text-sm font-semibold text-[#FFF8E9]"
+                >
+                  Get Started
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       )}
