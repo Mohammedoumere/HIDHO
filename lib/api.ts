@@ -11,27 +11,7 @@ export function resolveApiBaseUrl(): string {
   if (typeof window === "undefined") {
     return CONFIGURED_API_URL;
   }
-
-  try {
-    const parsed = new URL(CONFIGURED_API_URL);
-    const isLocalHostTarget =
-      parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
-    const browserHost = window.location.hostname;
-
-    if (
-      isLocalHostTarget &&
-      browserHost &&
-      browserHost !== "localhost" &&
-      browserHost !== "127.0.0.1"
-    ) {
-      parsed.hostname = browserHost;
-      return parsed.toString().replace(/\/$/, "");
-    }
-  } catch {
-    // Keep configured URL
-  }
-
-  return CONFIGURED_API_URL;
+  return "/api/v1";
 }
 
 /**
