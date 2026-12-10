@@ -299,10 +299,12 @@ function MeetingRoomContent() {
       } catch (err) {
         if (!cancelled) {
           setSfuState("error");
+          const errorMessage =
+            err instanceof Error ? err.message : "Unknown connection error.";
           setSfuNote(
-            err instanceof Error
-              ? `LiveKit connection failed: ${err.message}`
-              : "Could not connect to LiveKit SFU server.",
+            /invalid token/i.test(errorMessage)
+              ? "LiveKit rejected the participant token. Verify LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET all come from the same LiveKit Cloud project, update them in the root .env, and restart the backend."
+              : `LiveKit connection failed: ${errorMessage}`,
           );
         }
       }
