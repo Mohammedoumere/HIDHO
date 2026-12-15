@@ -21,9 +21,12 @@ export function useAuthProfile(options: { redirectIfUnauthenticated?: boolean } 
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const loadProfile = useCallback(async () => {
-    setLoading(true);
-    try {
+  const loadProfile = useCallback(
+    async (showLoader = true) => {
+      if (showLoader) {
+        setLoading(true);
+      }
+      try {
       const supabase = createClient();
       const {
         data: { user },
@@ -84,7 +87,10 @@ export function useAuthProfile(options: { redirectIfUnauthenticated?: boolean } 
   }, [redirectIfUnauthenticated, router]);
 
   useEffect(() => {
-    void loadProfile();
+    const timer = setTimeout(() => {
+      void loadProfile(false);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [loadProfile]);
 
   const signOut = useCallback(async () => {

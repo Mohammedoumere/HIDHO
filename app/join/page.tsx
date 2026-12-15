@@ -34,12 +34,6 @@ function JoinMeetingContent() {
   const [activeMeetings, setActiveMeetings] = useState<MeetingItem[]>([]);
 
   useEffect(() => {
-    if (initialCode) {
-      setCodeOrLink(initialCode);
-    }
-  }, [initialCode]);
-
-  useEffect(() => {
     if (!profile) return;
     listMyMeetingsRequest(accessToken, profile.id)
       .then((buckets) => {

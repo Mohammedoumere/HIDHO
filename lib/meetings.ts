@@ -405,11 +405,30 @@ export interface LiveKitTokenResponse {
   url: string | null;
   token: string | null;
   roomName: string;
+  identity: string;
+}
+
+export function getOrCreateClientSessionId(): string {
+  if (typeof window === "undefined") {
+    return "server";
+  }
+  const storageKey = "hidho_tab_client_id";
+  const existing = window.sessionStorage.getItem(storageKey);
+  if (existing && /^[a-zA-Z0-9_-]{4,32}$/.test(existing)) {
+    return existing;
+  }
+  const generated =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  window.sessionStorage.setItem(storageKey, generated);
+  return generated;
 }
 
 export async function getLiveKitTokenRequest(
   meetingId: string,
   accessToken: string | null,
+  clientId?: string,
 ): Promise<LiveKitTokenResponse> {
   if (!accessToken) {
     return {
@@ -417,6 +436,7 @@ export async function getLiveKitTokenRequest(
       url: null,
       token: null,
       roomName: meetingId,
+      identity: "",
     };
   }
 
@@ -425,6 +445,7 @@ export async function getLiveKitTokenRequest(
     {
       method: "POST",
       accessToken,
+      body: JSON.stringify(clientId ? { clientId } : {}),
     },
   );
 }

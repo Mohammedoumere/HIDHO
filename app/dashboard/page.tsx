@@ -90,17 +90,25 @@ export default function DashboardPage() {
     upcoming: [],
     recent: [],
   });
-  const [loadingMeetings, setLoadingMeetings] = useState(false);
+  const [meetingsLoaded, setMeetingsLoaded] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!profile) return;
-    setLoadingMeetings(true);
+    let active = true;
     listMyMeetingsRequest(accessToken, profile.id)
-      .then(setBuckets)
+      .then((data) => {
+        if (active) setBuckets(data);
+      })
       .catch(() => null)
-      .finally(() => setLoadingMeetings(false));
+      .finally(() => {
+        if (active) setMeetingsLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
   }, [accessToken, profile]);
+  const loadingMeetings = Boolean(profile) && !meetingsLoaded;
 
   async function handleCopyInvite(item: MeetingItem) {
     await navigator.clipboard.writeText(item.inviteLink);

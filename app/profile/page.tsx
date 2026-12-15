@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { CheckCircle2, Loader2, Save, Upload, User } from "lucide-react";
 import { AppHeader } from "@/components/dashboard/AppHeader";
 import { apiFetch } from "@/lib/api";
@@ -11,19 +11,15 @@ export default function ProfilePage() {
   const { profile, accessToken, loading, refreshProfile, signOut } =
     useAuthProfile({ redirectIfUnauthenticated: true });
 
-  const [displayName, setDisplayName] = useState("");
-  const [avatarUrl, setAvatarUrl] = useState("");
+  const [draftDisplayName, setDraftDisplayName] = useState<string | null>(null);
+  const [draftAvatarUrl, setDraftAvatarUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (profile) {
-      setDisplayName(profile.displayName ?? "");
-      setAvatarUrl(profile.avatarUrl ?? "");
-    }
-  }, [profile]);
+  const displayName = draftDisplayName ?? profile?.displayName ?? "";
+  const avatarUrl = draftAvatarUrl ?? profile?.avatarUrl ?? "";
 
   async function handleSave(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -118,7 +114,7 @@ export default function ProfilePage() {
         .from("avatars")
         .getPublicUrl(filePath);
 
-      setAvatarUrl(publicUrlData.publicUrl);
+      setDraftAvatarUrl(publicUrlData.publicUrl);
       setMessage("Avatar uploaded! Click Save Profile to apply.");
     } catch (err) {
       setError(
@@ -243,7 +239,7 @@ export default function ProfilePage() {
                   minLength={2}
                   maxLength={80}
                   value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
+                  onChange={(e) => setDraftDisplayName(e.target.value)}
                   className="mt-1.5 w-full rounded-xl border border-[#003B2B]/20 bg-[#FFF8E9]/50 px-3.5 py-2.5 text-sm text-[#003B2B] focus:border-[#08BFA8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#08BFA8]/25"
                 />
               </div>
@@ -259,7 +255,7 @@ export default function ProfilePage() {
                   id="profile-avatar-url"
                   type="url"
                   value={avatarUrl}
-                  onChange={(e) => setAvatarUrl(e.target.value)}
+                  onChange={(e) => setDraftAvatarUrl(e.target.value)}
                   placeholder="https://..."
                   className="mt-1.5 w-full rounded-xl border border-[#003B2B]/20 bg-[#FFF8E9]/50 px-3.5 py-2.5 text-sm text-[#003B2B] focus:border-[#08BFA8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#08BFA8]/25"
                 />
