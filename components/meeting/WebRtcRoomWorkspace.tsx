@@ -117,6 +117,7 @@ export function WebRtcRoomWorkspace({
   currentUserId,
   currentDisplayName,
   sessionId,
+  engineReason,
   messages,
   chatError,
   sendingMessage,
@@ -264,6 +265,37 @@ export function WebRtcRoomWorkspace({
     })),
   ];
 
+  const connectedPeerCount = rtc.remotePeers.filter(
+    (peer) => peer.connectionState === "connected",
+  ).length;
+  const mediaConnecting = rtc.remotePeers.some(
+    (peer) =>
+      peer.connectionState === "new" ||
+      peer.connectionState === "connecting",
+  );
+  const mediaFailed =
+    rtc.remotePeers.length > 0 &&
+    connectedPeerCount === 0 &&
+    !mediaConnecting;
+  const connectionLabel =
+    rtc.channelStatus !== "connected"
+      ? rtc.channelStatus === "connecting"
+        ? "Connecting signaling..."
+        : "Signaling issue"
+      : rtc.remotePeers.length === 0
+        ? "Waiting for participants"
+        : connectedPeerCount > 0
+          ? `Media connected (${connectedPeerCount}/${rtc.remotePeers.length})`
+          : mediaConnecting
+            ? "Connecting peer media..."
+            : "Peer media disconnected";
+  const connectionTone =
+    rtc.channelStatus === "error" || mediaFailed
+      ? "bg-red-500/20 text-red-200"
+      : connectedPeerCount > 0
+        ? "bg-[#08BFA8]/20 text-[#08BFA8]"
+        : "bg-[#FFBF32]/20 text-[#FFBF32]";
+
   const renderTileCard = (tile: RenderTile, compact = false) => (
     <div
       key={tile.key}
@@ -372,20 +404,10 @@ export function WebRtcRoomWorkspace({
                 {meeting.title}
               </h1>
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                  rtc.channelStatus === "connected"
-                    ? "bg-[#08BFA8]/20 text-[#08BFA8]"
-                    : rtc.channelStatus === "connecting"
-                      ? "bg-[#FFBF32]/20 text-[#FFBF32]"
-                      : "bg-red-500/20 text-red-200"
-                }`}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${connectionTone}`}
               >
                 <Radio className="h-3 w-3" />
-                {rtc.channelStatus === "connected"
-                  ? "Meet WebRTC Connected"
-                  : rtc.channelStatus === "connecting"
-                    ? "Connecting Meet..."
-                    : "Signaling Issue"}
+                {connectionLabel}
               </span>
               {meeting.isLocked && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#FFBF32]/20 px-2 py-0.5 text-[10px] font-bold text-[#FFBF32]">
@@ -448,6 +470,20 @@ export function WebRtcRoomWorkspace({
       {/* Main Stage */}
       <div className="flex flex-1 flex-col gap-4 p-4 lg:flex-row">
         <main className="flex flex-1 flex-col justify-between gap-3">
+          {engineReason && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-[#FFBF32]/40 bg-[#FFBF32]/15 px-4 py-2.5 text-xs text-[#FFF8E9]"
+            >
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#FFBF32]" />
+              <span>
+                {engineReason === "masked_secret"
+                  ? "LiveKit is unavailable because its API secret is masked or invalid. This room is using direct peer-to-peer media, which may fail across networks. Set the full LIVEKIT_API_SECRET in the backend .env, restart the backend, then rejoin."
+                  : "LiveKit is not active, so this room is using direct peer-to-peer media. Some networks block direct media connections. Configure valid LiveKit credentials in the backend .env for reliable calls across networks."}
+              </span>
+            </div>
+          )}
+
           {rtc.audioPlaybackBlocked && (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-[#FFBF32]/40 bg-[#003B2B] px-4 py-2.5 text-xs text-[#FFF8E9]">
               <span className="inline-flex items-center gap-2">
@@ -504,7 +540,7 @@ export function WebRtcRoomWorkspace({
                 <div className="flex min-h-[240px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-[#0A261E]/70 p-6 text-center">
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-[#08BFA8]/15 px-3 py-1 text-xs font-bold text-[#08BFA8]">
                     <Users className="h-3.5 w-3.5" />
-                    Your meeting is ready (up to 100 people)
+                    Your meeting is ready (peer-to-peer mode)
                   </div>
                   <p className="mt-3 max-w-sm text-xs leading-relaxed text-[#FFF8E9]/75">
                     Share code{" "}
