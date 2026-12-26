@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Loader2, ShieldAlert } from "lucide-react";
 import { ActiveRoomWorkspace } from "@/components/meeting/ActiveRoomWorkspace";
+import { WebRtcRoomWorkspace } from "@/components/meeting/WebRtcRoomWorkspace";
 import { resolveLiveKitUrl } from "@/lib/api";
 import { useAuthProfile } from "@/lib/hooks/useAuthProfile";
 import {
@@ -16,6 +17,7 @@ import {
   leaveMeetingRequest,
   listChatMessagesRequest,
   lockMeetingRequest,
+  muteAllParticipantsRequest,
   removeParticipantRequest,
   sendChatMessageRequest,
   type ChatMessageItem,
@@ -39,14 +41,41 @@ function MeetingRoomContent() {
   const [chatError, setChatError] = useState("");
   const [sendingMessage, setSendingMessage] = useState(false);
 
+  const [engineMode, setEngineMode] = useState<
+    "resolving" | "livekit" | "webrtc"
+  >("resolving");
+  const [webrtcReason, setWebrtcReason] = useState<
+    "not_configured" | "masked_secret" | undefined
+  >(undefined);
   const [livekitUrl, setLivekitUrl] = useState<string | undefined>(undefined);
   const [livekitToken, setLivekitToken] = useState<string | undefined>(
     undefined,
   );
+  const [fetchingToken, setFetchingToken] = useState(false);
+  const [tokenRetryNonce, setTokenRetryNonce] = useState(0);
   const [sfuStatusMessage, setSfuStatusMessage] = useState("");
+  const [sessionId] = useState(() => getOrCreateClientSessionId());
 
   const chatRefreshInProgress = useRef(false);
-  const tokenLoadedForRoomRef = useRef<string | null>(null);
+  const meetingRef = useRef<MeetingItem | null>(null);
+
+  const updateMeetingIfChanged = useCallback((next: MeetingItem) => {
+    const prev = meetingRef.current;
+    if (
+      prev &&
+      prev.id === next.id &&
+      prev.status === next.status &&
+      prev.isLocked === next.isLocked &&
+      prev.title === next.title &&
+      prev.updatedAt === next.updatedAt &&
+      JSON.stringify(prev.participants ?? []) ===
+        JSON.stringify(next.participants ?? [])
+    ) {
+      return;
+    }
+    meetingRef.current = next;
+    setMeeting(next);
+  }, []);
 
   const loadChatMessages = useCallback(
     async (chatMeetingId: string) => {
@@ -79,7 +108,6 @@ function MeetingRoomContent() {
       try {
         details = await getMeetingDetailsRequest(meetingId, accessToken);
       } catch (err) {
-        // If user navigated directly via shared link before joining, join cleanly
         if (
           err instanceof Error &&
           /join this meeting/i.test(err.message)
@@ -94,7 +122,7 @@ function MeetingRoomContent() {
         }
       }
 
-      setMeeting(details);
+      updateMeetingIfChanged(details);
       setRoomError("");
       if (accessToken) {
         await loadChatMessages(details.id);
@@ -106,7 +134,7 @@ function MeetingRoomContent() {
     } finally {
       setLoadingRoom(false);
     }
-  }, [accessToken, loadChatMessages, meetingId, profile]);
+  }, [accessToken, loadChatMessages, meetingId, profile, updateMeetingIfChanged]);
 
   useEffect(() => {
     if (!authLoading && profile) {
@@ -117,61 +145,78 @@ function MeetingRoomContent() {
     }
   }, [authLoading, loadRoomData, profile]);
 
-  // Fetch server-signed LiveKit access token once meeting membership is confirmed
+  // Resolve media engine: LiveKit SFU if configured & valid, otherwise Google Meet-style WebRTC
   useEffect(() => {
     const resolvedMeetingId = meeting?.id;
-    if (
-      !resolvedMeetingId ||
-      !accessToken ||
-      tokenLoadedForRoomRef.current === resolvedMeetingId
-    ) {
+    if (!resolvedMeetingId || !accessToken || engineMode === "webrtc") {
+      return;
+    }
+    if (engineMode === "livekit" && livekitToken) {
       return;
     }
 
-    tokenLoadedForRoomRef.current = resolvedMeetingId;
     let cancelled = false;
 
-    async function fetchToken(roomId: string, authToken: string) {
+    async function resolveEngine(roomId: string, authToken: string) {
+      setFetchingToken(true);
       try {
-        const clientId = getOrCreateClientSessionId();
-        const resp = await getLiveKitTokenRequest(roomId, authToken, clientId);
+        const resp = await getLiveKitTokenRequest(
+          roomId,
+          authToken,
+          sessionId,
+        );
         if (cancelled) return;
 
-        if (!resp.configured || !resp.url || !resp.token) {
-          setSfuStatusMessage(
-            "LiveKit is not configured on the backend. Add LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET to .env and restart the backend.",
-          );
+        if (
+          resp.mode === "webrtc" ||
+          !resp.configured ||
+          !resp.url ||
+          !resp.token
+        ) {
+          setWebrtcReason(resp.reason);
+          setEngineMode("webrtc");
           return;
         }
 
         if (resp.roomName !== roomId) {
-          setSfuStatusMessage(
-            "Received a LiveKit token for a mismatched room.",
-          );
+          setWebrtcReason("not_configured");
+          setEngineMode("webrtc");
           return;
         }
 
         setLivekitUrl(resolveLiveKitUrl(resp.url));
         setLivekitToken(resp.token);
         setSfuStatusMessage("");
-      } catch (err) {
+        setEngineMode("livekit");
+      } catch {
         if (!cancelled) {
-          tokenLoadedForRoomRef.current = null;
-          setSfuStatusMessage(
-            err instanceof Error
-              ? err.message
-              : "Failed to obtain LiveKit participant token.",
-          );
+          // If backend token endpoint is unreachable or errored, keep room usable via Meet WebRTC
+          setWebrtcReason("not_configured");
+          setEngineMode("webrtc");
+        }
+      } finally {
+        if (!cancelled) {
+          setFetchingToken(false);
         }
       }
     }
 
-    void fetchToken(resolvedMeetingId, accessToken);
+    const timer = window.setTimeout(() => {
+      void resolveEngine(resolvedMeetingId, accessToken);
+    }, 0);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [accessToken, meeting?.id]);
+  }, [
+    accessToken,
+    engineMode,
+    livekitToken,
+    meeting?.id,
+    sessionId,
+    tokenRetryNonce,
+  ]);
 
   // Real-time chat & meeting state updates via Supabase Realtime
   useEffect(() => {
@@ -290,10 +335,21 @@ function MeetingRoomContent() {
         !meeting.isLocked,
         accessToken,
       );
-      setMeeting(updated);
+      updateMeetingIfChanged(updated);
     } catch (err) {
       setSfuStatusMessage(
         err instanceof Error ? err.message : "Failed to toggle meeting lock.",
+      );
+    }
+  }
+
+  async function handleMuteAll() {
+    if (!meeting) return;
+    try {
+      await muteAllParticipantsRequest(meeting.id, accessToken);
+    } catch (err) {
+      setSfuStatusMessage(
+        err instanceof Error ? err.message : "Failed to mute all participants.",
       );
     }
   }
@@ -312,7 +368,7 @@ function MeetingRoomContent() {
 
   if (authLoading || loadingRoom) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#00271C] text-[#FFF8E9]">
+      <div className="flex min-h-screen items-center justify-center bg-[#061A14] text-[#FFF8E9]">
         <div className="flex items-center gap-2 text-sm">
           <Loader2 className="h-5 w-5 animate-spin text-[#08BFA8]" />
           Entering HIDHO meeting room...
@@ -351,13 +407,45 @@ function MeetingRoomContent() {
     );
   }
 
+  if (engineMode === "webrtc") {
+    return (
+      <WebRtcRoomWorkspace
+        meeting={meeting}
+        currentUserId={profile.id}
+        currentDisplayName={
+          profile.displayName || profile.email || "HIDHO Participant"
+        }
+        sessionId={sessionId}
+        engineReason={webrtcReason}
+        messages={messages}
+        chatError={chatError}
+        sendingMessage={sendingMessage}
+        onSendMessage={handleSendMessage}
+        onLeave={handleLeave}
+        onEndForAll={handleEndForAll}
+        onToggleLock={handleToggleLock}
+        onRemoveParticipant={handleRemoveParticipant}
+      />
+    );
+  }
+
   return (
     <ActiveRoomWorkspace
       meeting={meeting}
       currentUserId={profile.id}
       serverUrl={livekitUrl}
       token={livekitToken}
+      isFetchingToken={fetchingToken || engineMode === "resolving"}
       sfuStatusMessage={sfuStatusMessage}
+      onRetrySfu={() => {
+        setLivekitToken(undefined);
+        setSfuStatusMessage("");
+        setEngineMode("resolving");
+        setTokenRetryNonce((n) => n + 1);
+      }}
+      onFallbackToWebRtc={() => {
+        setEngineMode("webrtc");
+      }}
       messages={messages}
       chatError={chatError}
       sendingMessage={sendingMessage}
@@ -365,6 +453,7 @@ function MeetingRoomContent() {
       onLeave={handleLeave}
       onEndForAll={handleEndForAll}
       onToggleLock={handleToggleLock}
+      onMuteAll={handleMuteAll}
       onRemoveParticipant={handleRemoveParticipant}
     />
   );
@@ -374,7 +463,7 @@ export default function MeetingRoomPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#00271C] text-sm text-[#FFF8E9]">
+        <div className="flex min-h-screen items-center justify-center bg-[#061A14] text-sm text-[#FFF8E9]">
           Entering HIDHO meeting room...
         </div>
       }

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, KeyRound, Loader2, Mail } from "lucide-react";
 import { AuthCardShell } from "@/components/auth/AuthCardShell";
+import { formatSupabaseAuthError } from "@/lib/auth";
 import { createClient } from "@/utils/supabase/client";
 
 export default function ForgotPasswordPage() {
@@ -27,7 +28,7 @@ export default function ForgotPasswordPage() {
       );
 
       if (resetError) {
-        setError(resetError.message);
+        setError(formatSupabaseAuthError(resetError.message));
         return;
       }
 

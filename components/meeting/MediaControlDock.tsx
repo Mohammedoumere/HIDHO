@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import {
   useLocalParticipant,
   useMediaDeviceSelect,
@@ -43,21 +43,25 @@ export function MediaControlDock({
   >(null);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
+  const handleDeviceError = useCallback(
+    (err: Error) => onError(err.message),
+    [onError],
+  );
 
   const micSelect = useMediaDeviceSelect({
     kind: "audioinput",
     room,
-    onError: (err) => onError(err.message),
+    onError: handleDeviceError,
   });
   const camSelect = useMediaDeviceSelect({
     kind: "videoinput",
     room,
-    onError: (err) => onError(err.message),
+    onError: handleDeviceError,
   });
   const speakerSelect = useMediaDeviceSelect({
     kind: "audiooutput",
     room,
-    onError: (err) => onError(err.message),
+    onError: handleDeviceError,
   });
 
   const isConnected = connectionState === ConnectionState.Connected;
@@ -249,41 +253,45 @@ export function MediaControlDock({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-white/10 bg-[#003B2B] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-center gap-2.5">
         <button
           type="button"
           disabled={busyAction === "mic"}
           onClick={() => void toggleMic()}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
+          className={`inline-flex h-11 items-center gap-2 rounded-full px-4 text-xs font-semibold transition-colors disabled:opacity-60 ${
             isMicrophoneEnabled
               ? "bg-white/15 text-[#FFF8E9] hover:bg-white/25"
-              : "bg-red-500/20 text-red-200 hover:bg-red-500/30"
+              : "bg-red-600 text-white hover:bg-red-700"
           }`}
         >
           {isMicrophoneEnabled ? (
-            <Mic className="h-4 w-4 text-[#08BFA8]" />
+            <Mic className="h-4 w-4" />
           ) : (
             <MicOff className="h-4 w-4" />
           )}
-          {isMicrophoneEnabled ? "Mute" : "Unmute"}
+          <span className="hidden sm:inline">
+            {isMicrophoneEnabled ? "Mic On" : "Muted"}
+          </span>
         </button>
 
         <button
           type="button"
           disabled={busyAction === "cam"}
           onClick={() => void toggleCamera()}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
+          className={`inline-flex h-11 items-center gap-2 rounded-full px-4 text-xs font-semibold transition-colors disabled:opacity-60 ${
             isCameraEnabled
               ? "bg-white/15 text-[#FFF8E9] hover:bg-white/25"
-              : "bg-red-500/20 text-red-200 hover:bg-red-500/30"
+              : "bg-red-600 text-white hover:bg-red-700"
           }`}
         >
           {isCameraEnabled ? (
-            <Video className="h-4 w-4 text-[#08BFA8]" />
+            <Video className="h-4 w-4" />
           ) : (
             <VideoOff className="h-4 w-4" />
           )}
-          {isCameraEnabled ? "Stop Video" : "Start Video"}
+          <span className="hidden sm:inline">
+            {isCameraEnabled ? "Cam On" : "Cam Off"}
+          </span>
         </button>
 
         {isCameraEnabled && (
@@ -292,10 +300,9 @@ export function MediaControlDock({
             disabled={busyAction === "flip"}
             onClick={() => void flipCamera()}
             title="Switch front/rear camera"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2.5 text-xs font-semibold text-[#FFF8E9] hover:bg-white/25 disabled:opacity-60"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-[#FFBF32] hover:bg-white/25 disabled:opacity-60"
           >
-            <RefreshCw className="h-4 w-4 text-[#FFBF32]" />
-            <span className="hidden sm:inline">Flip Cam</span>
+            <RefreshCw className="h-4 w-4" />
           </button>
         )}
 
@@ -303,36 +310,37 @@ export function MediaControlDock({
           type="button"
           disabled={busyAction === "screen"}
           onClick={() => void toggleScreenShare()}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
+          className={`inline-flex h-11 items-center gap-2 rounded-full px-4 text-xs font-semibold transition-colors disabled:opacity-60 ${
             isScreenShareEnabled
               ? "bg-[#08BFA8] text-[#003B2B]"
               : "bg-white/15 text-[#FFF8E9] hover:bg-white/25"
           }`}
         >
           <MonitorUp className="h-4 w-4" />
-          {isScreenShareEnabled ? "Stop Sharing" : "Share Screen"}
+          <span className="hidden sm:inline">
+            {isScreenShareEnabled ? "Presenting" : "Present"}
+          </span>
         </button>
 
         <button
           type="button"
           onClick={() => setDevicesOpen((v) => !v)}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition-colors ${
+          className={`inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors ${
             devicesOpen
               ? "bg-[#FFBF32] text-[#003B2B]"
               : "bg-white/15 text-[#FFF8E9] hover:bg-white/25"
           }`}
         >
           <SlidersHorizontal className="h-4 w-4" />
-          <span className="hidden sm:inline">Devices</span>
         </button>
 
         <button
           type="button"
           onClick={() => void onLeave()}
-          className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-red-700"
+          className="inline-flex h-11 items-center gap-2 rounded-full bg-red-600 px-5 text-xs font-bold text-white hover:bg-red-700"
         >
           <PhoneOff className="h-4 w-4" />
-          Leave
+          <span className="hidden sm:inline">Leave</span>
         </button>
       </div>
     </div>

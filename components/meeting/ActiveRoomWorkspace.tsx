@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   LiveKitRoom,
@@ -17,15 +17,18 @@ import {
   Info,
   Lock,
   MessageSquare,
+  MicOff,
   Radio,
-  Send,
-  Trash2,
   Unlock,
   Users,
   Volume2,
 } from "lucide-react";
 import { HidhoLogo } from "@/components/brand/HidhoLogo";
 import { MediaControlDock } from "@/components/meeting/MediaControlDock";
+import {
+  MeetingSidePanel,
+  type SidePanelTab,
+} from "@/components/meeting/MeetingSidePanel";
 import { ParticipantGrid } from "@/components/meeting/ParticipantGrid";
 import type { ChatMessageItem, MeetingItem } from "@/lib/meetings";
 
@@ -34,7 +37,10 @@ interface ActiveRoomWorkspaceProps {
   currentUserId: string;
   serverUrl: string | undefined;
   token: string | undefined;
+  isFetchingToken: boolean;
   sfuStatusMessage: string;
+  onRetrySfu: () => void;
+  onFallbackToWebRtc?: () => void;
   messages: ChatMessageItem[];
   chatError: string;
   sendingMessage: boolean;
@@ -42,13 +48,17 @@ interface ActiveRoomWorkspaceProps {
   onLeave: () => Promise<void>;
   onEndForAll: () => Promise<void>;
   onToggleLock: () => Promise<void>;
+  onMuteAll: () => Promise<void>;
   onRemoveParticipant: (targetUserId: string) => Promise<void>;
 }
 
 function ConnectedRoomInner({
   meeting,
   currentUserId,
+  isFetchingToken,
   sfuStatusMessage,
+  onRetrySfu,
+  onFallbackToWebRtc,
   messages,
   chatError,
   sendingMessage,
@@ -56,10 +66,13 @@ function ConnectedRoomInner({
   onLeave,
   onEndForAll,
   onToggleLock,
+  onMuteAll,
   onRemoveParticipant,
   roomConnectionError,
+  hasToken,
 }: Omit<ActiveRoomWorkspaceProps, "serverUrl" | "token"> & {
   roomConnectionError: string;
+  hasToken: boolean;
 }) {
   const room = useRoomContext();
   const connectionState = useConnectionState(room);
@@ -67,12 +80,25 @@ function ConnectedRoomInner({
   const { canPlayAudio, startAudio } = useAudioPlayback(room);
 
   const [copiedInvite, setCopiedInvite] = useState(false);
-  const [sideTab, setSideTab] = useState<"chat" | "participants">("chat");
-  const [chatInput, setChatInput] = useState("");
+  const [sideTab, setSideTab] = useState<SidePanelTab>(null);
   const [mediaError, setMediaError] = useState("");
+  const [clock, setClock] = useState(() =>
+    new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+  );
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setClock(
+        new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      );
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const isHost = meeting.hostId === currentUserId;
-  const dbParticipants = meeting.participants ?? [];
 
   async function handleCopyInvite() {
     await navigator.clipboard.writeText(meeting.inviteLink);
@@ -90,13 +116,9 @@ function ConnectedRoomInner({
     await onEndForAll();
   }
 
-  async function handleChatSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const trimmed = chatInput.trim();
-    if (!trimmed) return;
-    await onSendMessage(trimmed);
-    setChatInput("");
-  }
+  const isConnectingState =
+    connectionState === ConnectionState.Connecting ||
+    (isFetchingToken && !hasToken);
 
   const connectionLabel =
     connectionState === ConnectionState.Connected
@@ -104,41 +126,45 @@ function ConnectedRoomInner({
       : connectionState === ConnectionState.Reconnecting ||
           connectionState === ConnectionState.SignalReconnecting
         ? "Reconnecting..."
-        : connectionState === ConnectionState.Connecting
+        : isConnectingState
           ? "Connecting SFU..."
-          : "SFU Disconnected";
+          : sfuStatusMessage || roomConnectionError
+            ? "SFU Attention Needed"
+            : "SFU Disconnected";
 
   const statusTone =
     connectionState === ConnectionState.Connected
       ? "bg-[#08BFA8]/20 text-[#08BFA8]"
-      : connectionState === ConnectionState.Connecting ||
+      : isConnectingState ||
           connectionState === ConnectionState.Reconnecting ||
           connectionState === ConnectionState.SignalReconnecting
         ? "bg-[#FFBF32]/20 text-[#FFBF32]"
         : "bg-red-500/20 text-red-200";
 
+  const liveMembers = liveParticipants.map((lp) => ({
+    userId: lp.identity.split(":")[0],
+    displayName: lp.name || "Participant",
+    micEnabled: lp.isMicrophoneEnabled,
+    camEnabled: lp.isCameraEnabled,
+  }));
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#00271C] text-[#FFF8E9]">
-      {/* Subscribes and renders audio for all remote microphones & screen-share audio */}
+    <div className="flex min-h-screen flex-col bg-[#061A14] text-[#FFF8E9]">
       <RoomAudioRenderer />
 
-      {/* Room Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#003B2B] px-4 py-3 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#003B2B] px-4 py-2.5 sm:px-6">
         <div className="flex items-center gap-3">
           <Link href="/dashboard" aria-label="HIDHO Dashboard">
             <HidhoLogo variant="light" size="sm" />
           </Link>
-          <div className="h-6 w-px bg-white/15" />
+          <div className="h-5 w-px bg-white/15" />
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-sm font-bold text-[#FFF8E9] sm:text-base">
                 {meeting.title}
               </h1>
-              <span className="rounded-full bg-[#08BFA8]/20 px-2 py-0.5 text-[10px] font-bold uppercase text-[#08BFA8]">
-                {meeting.status}
-              </span>
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${statusTone}`}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${statusTone}`}
               >
                 <Radio className="h-3 w-3" />
                 {connectionLabel}
@@ -150,10 +176,6 @@ function ConnectedRoomInner({
                 </span>
               )}
             </div>
-            <p className="font-mono text-[11px] text-[#FFF8E9]/65">
-              Code: {meeting.meetingCode} • Live participants:{" "}
-              {liveParticipants.length}
-            </p>
           </div>
         </div>
 
@@ -161,49 +183,76 @@ function ConnectedRoomInner({
           <button
             type="button"
             onClick={() => void handleCopyInvite()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#FFF8E9] hover:bg-white/20"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#FFF8E9] hover:bg-white/20"
           >
             {copiedInvite ? (
               <Check className="h-3.5 w-3.5 text-[#08BFA8]" />
             ) : (
               <Copy className="h-3.5 w-3.5" />
             )}
-            {copiedInvite ? "Link Copied" : "Copy Invite"}
+            {copiedInvite ? "Copied" : meeting.meetingCode}
           </button>
 
           {isHost && (
             <>
               <button
                 type="button"
+                onClick={() => void onMuteAll()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#FFF8E9] hover:bg-white/20"
+              >
+                <MicOff className="h-3.5 w-3.5 text-[#FFBF32]" />
+                Mute All
+              </button>
+              <button
+                type="button"
                 onClick={() => void onToggleLock()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#FFF8E9] hover:bg-white/20"
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#FFF8E9] hover:bg-white/20"
               >
                 {meeting.isLocked ? (
                   <Unlock className="h-3.5 w-3.5 text-[#FFBF32]" />
                 ) : (
                   <Lock className="h-3.5 w-3.5 text-[#FFBF32]" />
                 )}
-                {meeting.isLocked ? "Unlock" : "Lock Room"}
+                {meeting.isLocked ? "Unlock" : "Lock"}
               </button>
               <button
                 type="button"
                 onClick={() => void handleEndMeeting()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
+                className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
               >
-                End for All
+                End Call
               </button>
             </>
           )}
         </div>
       </header>
 
-      {/* Main Content: Stage + Side Panel */}
-      <div className="grid flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-12">
-        <section className="flex flex-col justify-between gap-4 lg:col-span-8 xl:col-span-9">
+      <div className="flex flex-1 flex-col gap-4 p-4 lg:flex-row">
+        <main className="flex flex-1 flex-col justify-between gap-3">
           {(roomConnectionError || sfuStatusMessage) && (
-            <div className="flex items-start gap-2 rounded-xl border border-[#FFBF32]/40 bg-[#003B2B] px-4 py-2.5 text-xs text-[#FFF8E9]/90">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#FFBF32]" />
-              <span>{roomConnectionError || sfuStatusMessage}</span>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FFBF32]/40 bg-[#003B2B] px-4 py-2.5 text-xs text-[#FFF8E9]/90">
+              <div className="flex items-start gap-2">
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#FFBF32]" />
+                <span>{roomConnectionError || sfuStatusMessage}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {onFallbackToWebRtc && (
+                  <button
+                    type="button"
+                    onClick={onFallbackToWebRtc}
+                    className="shrink-0 rounded-full bg-[#08BFA8] px-3 py-1.5 font-bold text-[#003B2B] hover:bg-[#07a994]"
+                  >
+                    Switch to Meet WebRTC
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onRetrySfu}
+                  className="shrink-0 rounded-full bg-[#FFBF32] px-3 py-1.5 font-bold text-[#003B2B] hover:bg-[#f2b122]"
+                >
+                  Retry SFU
+                </button>
+              </div>
             </div>
           )}
 
@@ -211,13 +260,12 @@ function ConnectedRoomInner({
             <div className="flex items-center justify-between gap-3 rounded-xl border border-[#FFBF32]/40 bg-[#003B2B] px-4 py-2.5 text-xs text-[#FFF8E9]">
               <span className="inline-flex items-center gap-2">
                 <Volume2 className="h-4 w-4 text-[#FFBF32]" />
-                Browser autoplay blocked remote audio. Click to hear other
-                participants.
+                Click Enable Audio to hear other participants.
               </span>
               <button
                 type="button"
                 onClick={() => void startAudio()}
-                className="rounded-lg bg-[#FFBF32] px-3 py-1.5 font-bold text-[#003B2B]"
+                className="rounded-full bg-[#FFBF32] px-3 py-1 font-bold text-[#003B2B]"
               >
                 Enable Audio
               </button>
@@ -238,144 +286,86 @@ function ConnectedRoomInner({
             meetingCode={meeting.meetingCode}
           />
 
-          <MediaControlDock
-            connectionState={connectionState}
-            onError={setMediaError}
-            onLeave={handleLeaveRoom}
-          />
-        </section>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#003B2B] px-4 py-2">
+            <div className="hidden items-center gap-2 text-xs font-medium text-[#FFF8E9]/80 md:flex">
+              <span>{clock}</span>
+              <span className="text-white/30">|</span>
+              <span className="font-mono">{meeting.meetingCode}</span>
+            </div>
 
-        {/* Side Panel: Live Chat & Participants */}
-        <aside className="flex flex-col rounded-3xl border border-white/10 bg-[#003B2B] p-4 lg:col-span-4 xl:col-span-3">
-          <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#00271C] p-1">
-            <button
-              type="button"
-              onClick={() => setSideTab("chat")}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-colors ${
-                sideTab === "chat"
-                  ? "bg-[#FFBF32] text-[#003B2B]"
-                  : "text-[#FFF8E9]/75 hover:text-[#FFF8E9]"
-              }`}
-            >
-              <MessageSquare className="h-3.5 w-3.5" />
-              Chat ({messages.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSideTab("participants")}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-colors ${
-                sideTab === "participants"
-                  ? "bg-[#FFBF32] text-[#003B2B]"
-                  : "text-[#FFF8E9]/75 hover:text-[#FFF8E9]"
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              People ({Math.max(liveParticipants.length, dbParticipants.length)})
-            </button>
-          </div>
+            <MediaControlDock
+              connectionState={connectionState}
+              onError={setMediaError}
+              onLeave={handleLeaveRoom}
+            />
 
-          {sideTab === "chat" ? (
-            <div className="mt-3 flex flex-1 flex-col justify-between gap-3">
-              <div className="max-h-[420px] flex-1 space-y-2.5 overflow-y-auto pr-1">
-                {messages.length === 0 ? (
-                  <p className="py-8 text-center text-xs text-[#FFF8E9]/55">
-                    {chatError ||
-                      "No messages yet. Say hello to start the conversation."}
-                  </p>
-                ) : (
-                  messages.map((msg) => (
-                    <div
-                      key={msg.id}
-                      className="rounded-xl border border-white/10 bg-[#00271C] p-2.5 text-xs"
-                    >
-                      <div className="flex items-center justify-between text-[10px] text-[#FFF8E9]/60">
-                        <span className="font-bold text-[#08BFA8]">
-                          {msg.senderName || "Participant"}
-                        </span>
-                        <span>
-                          {new Date(msg.createdAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
-                      </div>
-                      <p className="mt-1 whitespace-pre-wrap text-[#FFF8E9]/90">
-                        {msg.content}
-                      </p>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              <form
-                onSubmit={(e) => void handleChatSubmit(e)}
-                className="flex items-center gap-2"
+            <div className="mx-auto flex items-center gap-1.5 md:mx-0">
+              <button
+                type="button"
+                onClick={() =>
+                  setSideTab((t) => (t === "details" ? null : "details"))
+                }
+                title="Meeting details"
+                className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
+                  sideTab === "details"
+                    ? "bg-[#FFBF32] text-[#003B2B]"
+                    : "text-[#FFF8E9]/80 hover:bg-white/10"
+                }`}
               >
-                <input
-                  type="text"
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Type a message..."
-                  maxLength={2000}
-                  className="flex-1 rounded-xl border border-white/15 bg-[#00271C] px-3 py-2 text-xs text-[#FFF8E9] placeholder:text-[#FFF8E9]/45 focus:border-[#08BFA8] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={sendingMessage || !chatInput.trim()}
-                  aria-label="Send chat message"
-                  className="inline-flex items-center justify-center rounded-xl bg-[#08BFA8] p-2.5 text-[#003B2B] hover:bg-[#07a994] disabled:opacity-50"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                </button>
-              </form>
+                <Info className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSideTab((t) =>
+                    t === "participants" ? null : "participants",
+                  )
+                }
+                title="People"
+                className={`inline-flex h-10 items-center gap-1 rounded-full px-3 text-xs font-semibold transition-colors ${
+                  sideTab === "participants"
+                    ? "bg-[#FFBF32] text-[#003B2B]"
+                    : "text-[#FFF8E9]/80 hover:bg-white/10"
+                }`}
+              >
+                <Users className="h-4 w-4" />
+                <span>{Math.max(liveMembers.length, 1)}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSideTab((t) => (t === "chat" ? null : "chat"))}
+                title="Chat"
+                className={`inline-flex h-10 items-center gap-1 rounded-full px-3 text-xs font-semibold transition-colors ${
+                  sideTab === "chat"
+                    ? "bg-[#FFBF32] text-[#003B2B]"
+                    : "text-[#FFF8E9]/80 hover:bg-white/10"
+                }`}
+              >
+                <MessageSquare className="h-4 w-4" />
+                <span>{messages.length}</span>
+              </button>
             </div>
-          ) : (
-            <div className="mt-3 space-y-2 overflow-y-auto">
-              {dbParticipants.length === 0 ? (
-                <p className="py-6 text-center text-xs text-[#FFF8E9]/55">
-                  No participants recorded yet.
-                </p>
-              ) : (
-                dbParticipants.map((p) => {
-                  const isLiveInRoom = liveParticipants.some(
-                    (lp) => lp.identity.split(":")[0] === p.userId,
-                  );
-                  return (
-                    <div
-                      key={p.userId}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#00271C] px-3 py-2.5 text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-[#FFF8E9]">
-                          {p.displayName || "Participant"}
-                          {p.userId === currentUserId ? " (You)" : ""}
-                        </p>
-                        <p className="text-[10px] uppercase tracking-wider text-[#08BFA8]">
-                          {p.role} •{" "}
-                          {isLiveInRoom
-                            ? "Live in Room"
-                            : p.leftAt
-                              ? "Left"
-                              : "Joined"}
-                        </p>
-                      </div>
-                      {isHost && p.userId !== currentUserId && (
-                        <button
-                          type="button"
-                          onClick={() => void onRemoveParticipant(p.userId)}
-                          title="Remove participant"
-                          className="rounded-lg bg-red-500/20 p-1.5 text-red-300 hover:bg-red-500/35"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
-        </aside>
+          </div>
+        </main>
+
+        {sideTab && (
+          <div className="w-full lg:w-80 xl:w-96">
+            <MeetingSidePanel
+              activeTab={sideTab}
+              onClose={() => setSideTab(null)}
+              onSelectTab={(tab) => setSideTab(tab)}
+              meeting={meeting}
+              currentUserId={currentUserId}
+              isHost={isHost}
+              messages={messages}
+              chatError={chatError}
+              sendingMessage={sendingMessage}
+              onSendMessage={onSendMessage}
+              onRemoveParticipant={onRemoveParticipant}
+              liveMembers={liveMembers}
+            />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -408,7 +398,7 @@ export function ActiveRoomWorkspace({
         const msg = error?.message || "LiveKit connection error.";
         setRoomConnectionError(
           /invalid token/i.test(msg)
-            ? "LiveKit rejected the participant token. Verify LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET belong to the same LiveKit Cloud project in .env and restart the backend."
+            ? "LiveKit rejected the participant token. You can switch immediately to built-in Meet WebRTC or fix LIVEKIT_API_SECRET in .env."
             : msg,
         );
       }}
@@ -430,6 +420,7 @@ export function ActiveRoomWorkspace({
     >
       <ConnectedRoomInner
         {...rest}
+        hasToken={shouldConnect}
         roomConnectionError={roomConnectionError}
       />
     </LiveKitRoom>

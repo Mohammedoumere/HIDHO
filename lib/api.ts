@@ -55,6 +55,13 @@ export class ApiClientError extends Error {
   }
 }
 
+export class NetworkApiError extends TypeError {
+  constructor(message: string) {
+    super(message);
+    this.name = "NetworkApiError";
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit & { accessToken?: string } = {},
@@ -70,10 +77,20 @@ export async function apiFetch<T>(
   }
 
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const response = await fetch(`${resolveApiBaseUrl()}${normalizedPath}`, {
-    ...rest,
-    headers: mergedHeaders,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${resolveApiBaseUrl()}${normalizedPath}`, {
+      ...rest,
+      headers: mergedHeaders,
+    });
+  } catch (err) {
+    if (err instanceof TypeError) {
+      throw new NetworkApiError(
+        "Cannot reach the HIDHO API server. Make sure both the Next.js frontend and NestJS backend (port 4000) are running.",
+      );
+    }
+    throw err;
+  }
 
   const payload = await response.json().catch(() => null);
 

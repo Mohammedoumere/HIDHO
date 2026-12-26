@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, Loader2, Lock, Mail, User, UserPlus } from "lucide-react";
 import { AuthCardShell } from "@/components/auth/AuthCardShell";
 import { apiFetch } from "@/lib/api";
-import { formatGoogleOAuthError } from "@/lib/auth";
+import { formatGoogleOAuthError, formatSupabaseAuthError } from "@/lib/auth";
 import { createClient } from "@/utils/supabase/client";
 
 export default function SignupPage() {
@@ -78,7 +78,7 @@ export default function SignupPage() {
       });
 
       if (signUpError) {
-        setError(signUpError.message);
+        setError(formatSupabaseAuthError(signUpError.message));
         return;
       }
 

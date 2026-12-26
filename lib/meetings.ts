@@ -371,6 +371,19 @@ export async function removeParticipantRequest(
   );
 }
 
+export async function muteAllParticipantsRequest(
+  meetingId: string,
+  accessToken: string | null,
+): Promise<{ mode: "livekit" | "webrtc"; mutedCount: number }> {
+  if (!accessToken) {
+    throw new Error("Authentication required to mute participants.");
+  }
+  return apiFetch<{ mode: "livekit" | "webrtc"; mutedCount: number }>(
+    `/meetings/${encodeURIComponent(meetingId)}/mute-all`,
+    { method: "POST", accessToken },
+  );
+}
+
 export async function listChatMessagesRequest(
   meetingId: string,
   accessToken: string | null,
@@ -401,7 +414,9 @@ export async function sendChatMessageRequest(
 }
 
 export interface LiveKitTokenResponse {
+  mode?: "livekit" | "webrtc";
   configured: boolean;
+  reason?: "not_configured" | "masked_secret";
   url: string | null;
   token: string | null;
   roomName: string;
@@ -432,7 +447,9 @@ export async function getLiveKitTokenRequest(
 ): Promise<LiveKitTokenResponse> {
   if (!accessToken) {
     return {
+      mode: "webrtc",
       configured: false,
+      reason: "not_configured",
       url: null,
       token: null,
       roomName: meetingId,
