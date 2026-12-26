@@ -9,8 +9,7 @@ Built with Next.js, NestJS, Supabase, and LiveKit. The name is inspired by the A
 ## See HIDHO
 
 | Landing page | Dashboard |
-| --- | --- |
-| ![HIDHO landing page](documentation/screenshots/01-landing-page.png) | ![HIDHO dashboard](documentation/screenshots/02-user-dashboard.png) |
+| --- | --- |/home/mamme/Music/) | ![HIDHO dashboard](documentation/screenshots/02-user-dashboard.png) |
 
 | Meeting room | Live two-person call |
 | --- | --- |
